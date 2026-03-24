@@ -2,6 +2,7 @@ import { MarketingShell } from "@/components/marketing/marketing-shell";
 import { SITE_NAME, SITE_URL } from "@/lib/marketing/site-config";
 import { PATHS } from "@/lib/paths";
 import { Button } from "@/components/ui/button";
+import { StartPlanButton } from "@/components/marketing/start-plan-button";
 import {
   Card,
   CardContent,
@@ -77,9 +78,7 @@ export default function PricingPage() {
                       <Button className="w-full" variant={t.highlight ? "default" : "outline"} asChild>
                         <Link href={PATHS.business.signup}>Start Free Trial</Link>
                       </Button>
-                      <Button className="w-full" variant={t.highlight ? "secondary" : "outline"} asChild>
-                        <Link href={PATHS.business.signup}>Buy Now</Link>
-                      </Button>
+                      <StartPlanButton plan={t.plan} />
                     </div>
                   </CardFooter>
                 </Card>
