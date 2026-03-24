@@ -1,0 +1,8 @@
+{
+  "/_not-found/page": "app/_not-found/page.js",
+  "/favicon.ico/route": "app/favicon.ico/route.js",
+  "/api/auth/dev/login/route": "app/api/auth/dev/login/route.js",
+  "/sales/login/page": "app/sales/login/page.js",
+  "/sales/signup/page": "app/sales/signup/page.js",
+  "/sales/dashboard/page": "app/sales/dashboard/page.js"
+}

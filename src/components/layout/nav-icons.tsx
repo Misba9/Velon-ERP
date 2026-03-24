@@ -1,0 +1,30 @@
+import {
+  BarChart3,
+  Building2,
+  CreditCard,
+  Handshake,
+  LayoutDashboard,
+  Package,
+  ScanLine,
+  Shield,
+  TrendingUp,
+  UserPlus,
+  Users,
+  Wallet,
+  type LucideIcon,
+} from "lucide-react";
+
+export const NAV_ICONS: Record<string, LucideIcon> = {
+  LayoutDashboard,
+  Users,
+  Package,
+  TrendingUp,
+  Handshake,
+  Shield,
+  Building2,
+  ScanLine,
+  CreditCard,
+  UserPlus,
+  BarChart3,
+  Wallet,
+};
