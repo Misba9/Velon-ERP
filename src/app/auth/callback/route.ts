@@ -1,5 +1,6 @@
 import { publicEnv } from "@/config/env";
 import { ROLE_ROUTES } from "@/lib/config/routes";
+import { PATHS } from "@/lib/paths";
 import { ensureProfileForAuthUser } from "@/lib/supabase/profile";
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { cookies } from "next/headers";
@@ -55,7 +56,7 @@ export async function GET(request: Request) {
           return NextResponse.redirect(`${origin}${ROLE_ROUTES.sales_partner}`);
         }
 
-        if (profile.role === "business_owner") {
+        if (profile.role === "business_owner" || profile.role === "staff") {
           return NextResponse.redirect(`${origin}${ROLE_ROUTES.business_owner}`);
         }
 
@@ -63,7 +64,9 @@ export async function GET(request: Request) {
           return NextResponse.redirect(`${origin}${ROLE_ROUTES.admin}`);
         }
 
-        return NextResponse.redirect(`${origin}/login?error=invalid-role`);
+        return NextResponse.redirect(
+          `${origin}${PATHS.business.login}?error=invalid-role`
+        );
       }
     }
   }

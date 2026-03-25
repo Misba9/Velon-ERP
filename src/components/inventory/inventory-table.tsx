@@ -4,10 +4,12 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   daysUntilExpiry,
+  expiryAlertLevel,
   expiryBucket,
   matchesExpiryFilter,
   matchesStockFilter,
 } from "@/lib/inventory-utils";
+import { cn } from "@/lib/utils";
 import type {
   ExpiryFilter,
   InventoryBatchRow,
@@ -102,8 +104,20 @@ export function InventoryTable({
             const q = Number(row.quantity);
             const low = q > 0 && q <= Number(row.reorder_point);
             const out = q <= 0;
+            const d = daysUntilExpiry(row.expiry_date);
+            const expLevel = expiryAlertLevel(d);
             return (
-              <tr key={row.id} className="bg-card hover:bg-muted/30">
+              <tr
+                key={row.id}
+                className={cn(
+                  "bg-card hover:bg-muted/30",
+                  expLevel === "critical" &&
+                    "border-l-4 border-l-destructive bg-destructive/[0.04]",
+                  expLevel === "warning" &&
+                    "border-l-4 border-l-amber-500 bg-amber-500/[0.04]",
+                  low && expLevel === "ok" && "bg-amber-500/[0.06]"
+                )}
+              >
                 <td className="px-3 py-3">
                   <div className="font-medium">{row.product_name}</div>
                   {row.composition ? (

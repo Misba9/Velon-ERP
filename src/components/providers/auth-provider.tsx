@@ -15,7 +15,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       useAuthStore.getState().setSession(session);
       if (!session?.user || !mounted) return;
       const role = await getRoleForUser(supabase, session.user);
-      if (mounted) useAuthStore.getState().setRole(role);
+      if (mounted) useAuthStore.getState().setRole(role ?? "business_owner");
     }
 
     supabase.auth.getSession().then(({ data: { session } }) => {

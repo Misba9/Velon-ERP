@@ -27,50 +27,34 @@ export function PartnerLoginForm() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const isDev = process.env.NODE_ENV === "development";
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
     setLoading(true);
 
-    if (isDev) {
-      const res = await fetch("/api/auth/dev/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
-      });
+    const emailNorm = email.trim().toLowerCase();
+    if (!emailNorm || !password) {
       setLoading(false);
-      if (!res.ok) {
-        const j = (await res.json().catch(() => ({}))) as { error?: string };
-        setError(j.error ?? "Sign in failed");
-        return;
-      }
-      const j = (await res.json()) as { role?: string };
-      const role = j.role as "sales_partner" | undefined;
-      if (role !== "sales_partner") {
-        setError("Use the business login for this account.");
-        return;
-      }
-      console.log("User Role:", "sales_partner");
-      router.replace(ROLE_ROUTES.sales_partner);
+      setError("Invalid email or password");
       return;
     }
 
     const supabase = createClient();
-    const { data: signInData, error: signError } = await supabase.auth.signInWithPassword({
-      email,
-      password,
-    });
+    const { data: signInData, error: signError } =
+      await supabase.auth.signInWithPassword({
+        email: emailNorm,
+        password,
+      });
     if (signError) {
-      setLoading(false);
-      setError(signError?.message ?? "Sign in failed");
-      return;
+      console.log("Login error:", signError);
     }
-
-    if (!signInData.user) {
+    if (signError || !signInData.user) {
+      if (!signError && !signInData.user) {
+        console.log("Login error:", new Error("No user returned after sign-in"));
+      }
       setLoading(false);
-      setError("Could not load authenticated user");
+      setError("Invalid email or password");
       return;
     }
 
@@ -90,9 +74,9 @@ export function PartnerLoginForm() {
       return;
     }
 
-    // Redirect only after profile is loaded and role is confirmed.
     setLoading(false);
     router.replace(ROLE_ROUTES.sales_partner);
+    router.refresh();
   }
 
   return (
@@ -115,12 +99,6 @@ export function PartnerLoginForm() {
           {error ? (
             <p className="text-sm text-destructive" role="alert">
               {error}
-            </p>
-          ) : null}
-          {isDev ? (
-            <p className="rounded-md border border-dashed border-primary/40 bg-primary/5 px-3 py-2 text-xs text-muted-foreground">
-              Dev mock: <code className="text-[11px]">partner@test.com</code> /
-              <code className="text-[11px]">123456</code>
             </p>
           ) : null}
           <div className="grid gap-2">

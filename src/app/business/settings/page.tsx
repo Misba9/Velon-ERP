@@ -66,7 +66,7 @@ export default async function SettingsPage() {
           <Separator />
           <div>
             <p className="font-medium text-muted-foreground">Role (database)</p>
-            <p>{ROLE_LABELS[role]}</p>
+            <p>{ROLE_LABELS[role ?? "business_owner"]}</p>
           </div>
         </CardContent>
       </Card>

@@ -1,20 +1,10 @@
 import { MarketingShell } from "@/components/marketing/marketing-shell";
+import { PricingPlanCheckout } from "@/components/marketing/pricing-plan-checkout";
 import { SITE_NAME, SITE_URL } from "@/lib/marketing/site-config";
 import { PATHS } from "@/lib/paths";
 import { Button } from "@/components/ui/button";
-import { StartPlanButton } from "@/components/marketing/start-plan-button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import Head from "next/head";
 import Link from "next/link";
-import { Check } from "lucide-react";
-import { PRICING_TIERS } from "@/lib/billing/pricing-config";
 
 export default function PricingPage() {
   const desc = `Simple plans for ${SITE_NAME} — Starter, Pro, and Premium with POS, inventory, analytics, and partner modules.`;
@@ -41,48 +31,8 @@ export default function PricingPage() {
               </p>
             </div>
 
-            <div className="mt-16 grid gap-8 lg:grid-cols-3">
-              {PRICING_TIERS.map((t) => (
-                <Card
-                  key={t.plan}
-                  className={
-                    t.highlight
-                      ? "relative border-primary/50 bg-primary/[0.03] shadow-lg ring-1 ring-primary/20"
-                      : "border-border/80 bg-card/60 shadow-sm"
-                  }
-                >
-                  {t.highlight ? (
-                    <div className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-full bg-primary px-3 py-0.5 text-xs font-medium text-primary-foreground">
-                      Popular
-                    </div>
-                  ) : null}
-                  <CardHeader>
-                    <CardTitle className="text-xl">{t.name}</CardTitle>
-                    <CardDescription>{t.blurb}</CardDescription>
-                    <p className="pt-4 text-3xl font-bold tracking-tight">
-                      {t.priceLabel}
-                    </p>
-                  </CardHeader>
-                  <CardContent>
-                    <ul className="space-y-3 text-sm">
-                      {t.features.map((f) => (
-                        <li key={f} className="flex gap-2">
-                          <Check className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-                          <span>{f}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </CardContent>
-                  <CardFooter>
-                    <div className="flex w-full flex-col gap-2">
-                      <Button className="w-full" variant={t.highlight ? "default" : "outline"} asChild>
-                        <Link href={PATHS.business.signup}>Start Free Trial</Link>
-                      </Button>
-                      <StartPlanButton plan={t.plan} />
-                    </div>
-                  </CardFooter>
-                </Card>
-              ))}
+            <div className="mt-16">
+              <PricingPlanCheckout />
             </div>
             <div className="mx-auto mt-12 max-w-2xl space-y-4 text-center">
               <div className="rounded-xl border border-border/60 bg-muted/20 p-5 text-left">
@@ -113,7 +63,7 @@ export default function PricingPage() {
                 .
               </p>
               <p className="text-sm text-muted-foreground">
-                Flow: Pricing -> Business signup -> Razorpay payment -> Business dashboard.
+                Flow: Pricing → business signup → Razorpay payment → business dashboard.
               </p>
             </div>
           </section>

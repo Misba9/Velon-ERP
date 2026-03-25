@@ -28,10 +28,16 @@ type SignupFormProps = {
   variant?: "business" | "sales";
   /** When set, locks role (e.g. sales partner). */
   defaultRole?: UserRole;
+  /** If true (business variant), skip creating a business row — used for pay-first onboarding. */
+  skipBusinessCreation?: boolean;
+  /** Post-sign-in redirect when session exists (e.g. `/pricing`). */
+  redirectPath?: string;
 };
 
 export function SignupForm({
   variant = "business",
+  skipBusinessCreation = false,
+  redirectPath,
 }: SignupFormProps) {
   const router = useRouter();
   const [email, setEmail] = useState("");
@@ -78,8 +84,7 @@ export function SignupForm({
     if (signupUser) {
       let businessId: string | null = null;
 
-      if (variant === "business") {
-        // Business signup: create a business row, then bind profile.business_id.
+      if (variant === "business" && !skipBusinessCreation) {
         const { data: bizRow, error: bizErr } = await supabase
           .from("businesses")
           .insert({
@@ -116,7 +121,10 @@ export function SignupForm({
           setError("Profile not found. Please contact support");
           return;
         }
-        router.push(getHomePathForRole(signedInProfile.role));
+        const dest =
+          redirectPath ??
+          getHomePathForRole(signedInProfile.role);
+        router.push(dest);
         router.refresh();
         return;
       }
@@ -136,7 +144,9 @@ export function SignupForm({
         <CardDescription>
           {variant === "sales"
             ? "Free access — name, phone, and email are stored with your profile."
-            : "Your role syncs to the users table (via profiles). Promote to Business Owner in Supabase when needed."}
+            : skipBusinessCreation
+              ? "After signup you will complete payment on the pricing page, then your business is created automatically."
+              : "Your role syncs to the users table (via profiles). Promote to Business Owner in Supabase when needed."}
         </CardDescription>
       </CardHeader>
       <form onSubmit={onSubmit}>
@@ -185,7 +195,7 @@ export function SignupForm({
                 value={businessName}
                 onChange={(e) => setBusinessName(e.target.value)}
                 placeholder="Your pharmacy / clinic name"
-                required
+                required={!skipBusinessCreation}
               />
             </div>
           ) : null}

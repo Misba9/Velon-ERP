@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { PATHS } from "@/lib/paths";
 import { cn } from "@/lib/utils";
 
-export type SessionKind = "supabase" | "dev" | "admin";
+export type SessionKind = "supabase" | "admin";
 
 type DashboardShellProps = {
   user: User;

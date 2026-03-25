@@ -14,6 +14,6 @@ export async function getAllowedRole(
 ): Promise<UserRole | null> {
   if (!user) return null;
   const role = await getRoleForUser(supabase, user);
-  if (!allowed.includes(role)) return null;
+  if (role === null || !allowed.includes(role)) return null;
   return role;
 }

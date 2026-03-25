@@ -19,51 +19,50 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 
+function safeNextPath(next: string | null, fallback: string): string {
+  if (!next || !next.startsWith("/") || next.startsWith("//")) return fallback;
+  return next;
+}
+
 export function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const missingEnv = searchParams?.get("missingEnv") === "1";
   const profileMissing = searchParams?.get("profileMissing") === "1";
+  const nextParam =
+    searchParams?.get("next") ?? searchParams?.get("redirect") ?? null;
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const isDev = process.env.NODE_ENV === "development";
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
     setLoading(true);
 
-    if (isDev) {
-      const res = await fetch("/api/auth/dev/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
-      });
+    const emailNorm = email.trim().toLowerCase();
+    if (!emailNorm || !password) {
       setLoading(false);
-      if (!res.ok) {
-        const j = (await res.json().catch(() => ({}))) as { error?: string };
-        setError(j.error ?? "Sign in failed");
-        return;
-      }
-      const j = (await res.json()) as { role?: string };
-      if (j.role !== "business_owner") {
-        setError("This login is for business owners only.");
-        return;
-      }
-      router.replace(ROLE_ROUTES.business_owner);
+      setError("Invalid email or password");
       return;
     }
 
     const supabase = createClient();
-    const { data, error: signError } = await supabase.auth.signInWithPassword({
-      email,
-      password,
-    });
+    const { data, error: signError } =
+      await supabase.auth.signInWithPassword({
+        email: emailNorm,
+        password,
+      });
+    if (signError) {
+      console.log("Login error:", signError);
+    }
     if (signError || !data.user) {
+      if (!signError && !data.user) {
+        console.log("Login error:", new Error("No user returned after sign-in"));
+      }
       setLoading(false);
-      setError(signError?.message ?? "Sign in failed");
+      setError("Invalid email or password");
       return;
     }
     const authUser = data.user;
@@ -77,22 +76,19 @@ export function LoginForm() {
       return;
     }
 
-    if (profile.role !== "business_owner") {
+    if (profile.role !== "business_owner" && profile.role !== "staff") {
       await supabase.auth.signOut();
       setLoading(false);
-      setError("This login is for business owners only.");
-      return;
-    }
-
-    if (!profile.businessId) {
-      await supabase.auth.signOut();
-      setLoading(false);
-      setError("Business profile is missing business_id. Please contact support");
+      setError("Use the partner login for sales accounts, or admin login for admins.");
       return;
     }
 
     setLoading(false);
-    router.replace(ROLE_ROUTES.business_owner);
+    const dest = !profile.businessId
+      ? safeNextPath(nextParam, PATHS.marketing.pricing)
+      : safeNextPath(nextParam, ROLE_ROUTES.business_owner);
+    router.replace(dest);
+    router.refresh();
   }
 
   return (
@@ -121,12 +117,6 @@ export function LoginForm() {
               to <code className="rounded bg-muted px-1 py-0.5 text-xs">.env.local</code>{" "}
               (see <code className="rounded bg-muted px-1 py-0.5 text-xs">env.example</code>
               ), then restart the dev server.
-            </p>
-          ) : null}
-          {isDev ? (
-            <p className="rounded-md border border-dashed border-primary/40 bg-primary/5 px-3 py-2 text-xs text-muted-foreground">
-              Dev mock: <code className="text-[11px]">owner@test.com</code> /{" "}
-              <code className="text-[11px]">123456</code>
             </p>
           ) : null}
           {profileMissing ? (

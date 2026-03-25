@@ -70,9 +70,6 @@ export function Topbar({
     }
 
     await fetch("/api/auth/clear-extra-sessions", { method: "POST" });
-    if (sessionKind === "dev") {
-      await fetch("/api/auth/dev/logout", { method: "POST" });
-    }
     await supabase.auth.signOut();
     const dest =
       role === "sales_partner" ? PATHS.sales.login : PATHS.business.login;

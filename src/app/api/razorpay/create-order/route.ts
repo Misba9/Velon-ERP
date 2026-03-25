@@ -1,55 +1,49 @@
+import {
+  getPlanOrderAmountPaise,
+  parsePlanFromBody,
+} from "@/lib/billing/razorpay-order-amounts";
+import {
+  getRazorpayKeyId,
+  getRazorpayKeySecret,
+  getRazorpayPublicKeyId,
+} from "@/lib/billing/razorpay-keys";
 import { createClient } from "@/lib/supabase/server";
-import { BILLING_PLANS, normalizePlan, type BillingPlan } from "@/lib/billing/plans";
+import { getUserProfile } from "@/lib/supabase/profile";
 import Razorpay from "razorpay";
 import { NextResponse } from "next/server";
 
 export const dynamic = "force-dynamic";
 
-const PLAN_PRICE_INR: Record<BillingPlan, number> = {
-  starter: 49900,
-  pro: 99900,
-  premium: 199900,
-};
-
-function getRazorpayCredentials() {
-  const keyId =
-    process.env.RAZORPAY_KEY_ID ??
-    process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID ??
-    process.env.NEXT_PUBLIC_RAZORPAY_KEY ??
-    null;
-  const keySecret =
-    process.env.RAZORPAY_KEY_SECRET ?? process.env.RAZORPAY_SECRET ?? null;
-  return { keyId, keySecret };
-}
-
-function parsePlan(body: unknown): BillingPlan | null {
+function parseBusinessName(body: unknown): string | null {
   if (!body || typeof body !== "object") return null;
-  const plan = (body as { plan?: string }).plan;
-  if (typeof plan !== "string") return null;
-  const normalized = normalizePlan(plan);
-  return BILLING_PLANS.includes(normalized) ? normalized : null;
+  const n = (body as { businessName?: string }).businessName;
+  if (typeof n !== "string") return null;
+  const t = n.trim();
+  return t.length > 0 ? t.slice(0, 200) : null;
 }
 
 export async function POST(request: Request) {
-  let payload: unknown;
+  let json: unknown;
   try {
-    payload = await request.json();
+    json = await request.json();
   } catch {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+    return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
   }
 
-  const plan = parsePlan(payload);
+  const plan = parsePlanFromBody(json);
   if (!plan) {
     return NextResponse.json(
-      { error: "Invalid plan. Allowed values: starter, pro, premium." },
+      { error: "Invalid plan. Use starter, pro, or premium." },
       { status: 400 }
     );
   }
 
-  const { keyId, keySecret } = getRazorpayCredentials();
-  if (!keyId || !keySecret) {
+  const keyId = getRazorpayKeyId();
+  const keySecret = getRazorpayKeySecret();
+  const publicKeyId = getRazorpayPublicKeyId();
+  if (!keyId || !keySecret || !publicKeyId) {
     return NextResponse.json(
-      { error: "Razorpay is not configured on server." },
+      { error: "Billing is not configured on the server." },
       { status: 503 }
     );
   }
@@ -62,34 +56,58 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const razorpay = new Razorpay({
-    key_id: keyId,
-    key_secret: keySecret,
-  });
-
-  try {
-    const order = await razorpay.orders.create({
-      amount: PLAN_PRICE_INR[plan],
-      currency: "INR",
-      receipt: `plan_${plan}_${user.id.slice(0, 8)}_${Date.now()}`,
-      notes: {
-        app_plan: plan,
-        owner_id: user.id,
-      },
-    });
-
-    return NextResponse.json({
-      order_id: order.id,
-      amount: order.amount,
-      currency: order.currency,
-      key_id: keyId,
-      plan,
-    });
-  } catch (error: unknown) {
-    const message =
-      error && typeof error === "object" && "error" in error
-        ? JSON.stringify((error as { error: unknown }).error)
-        : "Unable to create Razorpay order";
-    return NextResponse.json({ error: message }, { status: 502 });
+  const { role, businessId } = await getUserProfile(supabase, user);
+  if (role !== "business_owner") {
+    return NextResponse.json(
+      { error: "Only business owners can purchase a plan." },
+      { status: 403 }
+    );
   }
+  if (businessId) {
+    return NextResponse.json(
+      {
+        error:
+          "Your account already has a business. Use Billing to change your subscription.",
+      },
+      { status: 400 }
+    );
+  }
+
+  const amount = getPlanOrderAmountPaise(plan);
+  const businessName = parseBusinessName(json);
+
+  const razorpay = new Razorpay({ key_id: keyId, key_secret: keySecret });
+
+  const receipt = `rc_${user.id.replace(/-/g, "").slice(0, 12)}_${Date.now()}`.slice(
+    0,
+    40
+  );
+
+  let order: { id: string };
+  try {
+    order = (await razorpay.orders.create({
+      amount,
+      currency: "INR",
+      receipt,
+      notes: {
+        user_id: user.id,
+        app_plan: plan,
+        ...(businessName ? { business_name: businessName } : {}),
+      },
+    })) as { id: string };
+  } catch (e: unknown) {
+    const msg =
+      e && typeof e === "object" && "error" in e
+        ? JSON.stringify((e as { error: unknown }).error)
+        : "Razorpay error";
+    return NextResponse.json({ error: msg }, { status: 502 });
+  }
+
+  return NextResponse.json({
+    order_id: order.id,
+    amount,
+    currency: "INR" as const,
+    key_id: publicKeyId,
+    plan,
+  });
 }

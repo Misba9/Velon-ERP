@@ -13,7 +13,7 @@ export async function requireAllowedRoles(allowed: UserRole[]) {
   }
 
   const role = await getRoleForUser(supabase, user);
-  if (!allowed.includes(role)) {
+  if (role === null || !allowed.includes(role)) {
     return { supabase, user, role: null as UserRole | null };
   }
 

@@ -12,6 +12,8 @@ export function InventoryAlertsBanner({ rows }: { rows: InventoryBatchRow[] }) {
     s.d30 === 0 &&
     s.d60 === 0 &&
     s.d90 === 0 &&
+    s.expiryCritical === 0 &&
+    s.expiryWarning === 0 &&
     s.low === 0 &&
     s.out === 0
   ) {
@@ -31,8 +33,19 @@ export function InventoryAlertsBanner({ rows }: { rows: InventoryBatchRow[] }) {
             {s.expired} expired batch{s.expired === 1 ? "" : "es"}
           </Badge>
         ) : null}
-        {s.d30 > 0 ? (
+        {s.expiryCritical > 0 ? (
+          <Badge variant="destructive" className="gap-1">
+            <CalendarClock className="h-3 w-3" />
+            Expiry under 7d: {s.expiryCritical}
+          </Badge>
+        ) : null}
+        {s.expiryWarning > 0 ? (
           <Badge variant="warning" className="gap-1">
+            Expiry 7–29d: {s.expiryWarning}
+          </Badge>
+        ) : null}
+        {s.d30 > 0 ? (
+          <Badge variant="secondary" className="gap-1">
             ≤30d: {s.d30}
           </Badge>
         ) : null}

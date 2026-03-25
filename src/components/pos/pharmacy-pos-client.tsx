@@ -9,6 +9,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { publicEnv } from "@/config/env";
+import { validateStockForSale } from "@/lib/services/inventory.service";
 import { createClient } from "@/lib/supabase/client";
 import type { PosCartLine, PosPaymentLine, PosProductHit } from "@/types/pos";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -124,6 +125,21 @@ export function PharmacyPosClient() {
     setCheckoutLoading(true);
     setCheckoutError(null);
     try {
+      const validation = await validateStockForSale(
+        supabase,
+        businessId,
+        cart.map((l) => ({
+          productId: l.productId,
+          quantity: l.quantity,
+        }))
+      );
+      if (!validation.ok) {
+        setCheckoutError(
+          validation.errors.map((e) => e.message).join(" ")
+        );
+        return;
+      }
+
       const { data, error } = await supabase.rpc("create_pos_invoice", {
         p_business_id: businessId,
         p_customer_id: null,

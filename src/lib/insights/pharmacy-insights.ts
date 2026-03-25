@@ -1,5 +1,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { daysUntilExpiry } from "@/lib/inventory-utils";
+import {
+  getReorderSuggestions,
+  type ReorderSuggestion,
+} from "@/lib/services/inventory.service";
 
 function addDays(d: Date, n: number) {
   const x = new Date(d);
@@ -7,15 +11,7 @@ function addDays(d: Date, n: number) {
   return x;
 }
 
-export type RestockSuggestion = {
-  productId: string;
-  productName: string;
-  unitsSold30d: number;
-  onHand: number;
-  reorderHint: number;
-  suggestedQty: number;
-  rationale: string;
-};
+export type RestockSuggestion = ReorderSuggestion;
 
 export type ExpiryRiskItem = {
   productId: string;
@@ -161,13 +157,9 @@ export async function loadPharmacyAiInsights(
 
   const { data: batches } = await supabase
     .from("inventory_batches")
-    .select(
-      "product_id, quantity, reorder_point, expiry_date, batch_no, selling_price"
-    )
+    .select("product_id, quantity, expiry_date, batch_no, selling_price")
     .in("product_id", productIds);
 
-  type StockAgg = { onHand: number; maxReorder: number };
-  const stockByProduct = new Map<string, StockAgg>();
   const expiryRows: {
     productId: string;
     batchNo: string;
@@ -179,11 +171,6 @@ export async function loadPharmacyAiInsights(
   for (const b of batches ?? []) {
     const pid = b.product_id as string;
     const qty = Number(b.quantity);
-    const rp = Number(b.reorder_point ?? 10);
-    const prev = stockByProduct.get(pid) ?? { onHand: 0, maxReorder: 0 };
-    prev.onHand += qty;
-    prev.maxReorder = Math.max(prev.maxReorder, rp);
-    stockByProduct.set(pid, prev);
 
     const exp = b.expiry_date as string | null;
     if (exp && qty > 0) {
@@ -200,45 +187,7 @@ export async function loadPharmacyAiInsights(
     }
   }
 
-  const restock: RestockSuggestion[] = [];
-
-  for (const pid of productIds) {
-    const sold = unitsByProduct.get(pid) ?? 0;
-    const stock = stockByProduct.get(pid) ?? { onHand: 0, maxReorder: 10 };
-    const floor = Math.max(stock.maxReorder * 2, 10);
-    let suggestedQty = 0;
-    let rationale = "";
-
-    if (sold > 0) {
-      const avgDaily = sold / 30;
-      const coverDays = 21;
-      const target = Math.max(Math.ceil(avgDaily * coverDays), floor);
-      suggestedQty = Math.max(0, target - stock.onHand);
-      rationale = `~${avgDaily.toFixed(1)} units/day (30d); target ~${coverDays}d cover`;
-    } else if (stock.onHand <= 0) {
-      suggestedQty = floor;
-      rationale = "No on-hand stock — baseline refill from reorder rules";
-    } else if (stock.onHand <= stock.maxReorder) {
-      suggestedQty = Math.max(0, Math.ceil(stock.maxReorder * 2 - stock.onHand));
-      rationale = "On-hand at or below reorder point";
-    }
-
-    if (suggestedQty < 1) continue;
-
-    const name = productNames.get(pid) ?? "Unknown";
-    restock.push({
-      productId: pid,
-      productName: name,
-      unitsSold30d: sold,
-      onHand: stock.onHand,
-      reorderHint: stock.maxReorder,
-      suggestedQty,
-      rationale,
-    });
-  }
-
-  restock.sort((a, b) => b.suggestedQty - a.suggestedQty);
-  const restockTop = restock.slice(0, 10);
+  const restockTop = await getReorderSuggestions(supabase, businessId, 10);
 
   expiryRows.sort((a, b) => daysUntilExpiry(a.expiryDate)! - daysUntilExpiry(b.expiryDate)!);
   const expiryRisks: ExpiryRiskItem[] = expiryRows.slice(0, 12).map((r) => {

@@ -19,7 +19,12 @@ export async function ensureProfileForAuthUser(
   user: Pick<User, "id" | "email">,
   options: EnsureProfileOptions = {}
 ): Promise<AuthProfile | null> {
-  const existing = await getProfileForAuthUser(supabase, user);
+  const userForProfile: Pick<User, "id" | "email" | "user_metadata"> = {
+    id: user.id,
+    email: user.email,
+    user_metadata: (user as User).user_metadata ?? {},
+  };
+  const existing = await getProfileForAuthUser(supabase, userForProfile);
   if (existing) return existing;
 
   const role = options.role ?? "business_owner";
@@ -36,7 +41,7 @@ export async function ensureProfileForAuthUser(
     .upsert(payload, { onConflict: "id" });
   if (error) return null;
 
-  return getProfileForAuthUser(supabase, user);
+  return getProfileForAuthUser(supabase, userForProfile);
 }
 
 export async function getProfileForAuthUser(

@@ -1,81 +1,55 @@
-import { createServiceRoleClient } from "@/lib/supabase/service";
-import { BILLING_PLANS, normalizePlan, type BillingPlan } from "@/lib/billing/plans";
+import { getPlanOrderAmountPaise } from "@/lib/billing/razorpay-order-amounts";
+import {
+  getRazorpayKeyId,
+  getRazorpayKeySecret,
+} from "@/lib/billing/razorpay-keys";
+import { verifyRazorpayPaymentSignature } from "@/lib/billing/verify-razorpay-payment";
+import { normalizePlan } from "@/lib/billing/plans";
 import { createClient } from "@/lib/supabase/server";
-import { createHmac, timingSafeEqual } from "crypto";
+import { getUserProfile } from "@/lib/supabase/profile";
+import { createServiceRoleClient } from "@/lib/supabase/service";
+import Razorpay from "razorpay";
 import { NextResponse } from "next/server";
 
 export const dynamic = "force-dynamic";
 
-type VerifyPayload = {
-  plan?: string;
-  razorpay_payment_id?: string;
-  razorpay_order_id?: string;
-  razorpay_signature?: string;
-};
-
-function getRazorpaySecret(): string | null {
-  return process.env.RAZORPAY_KEY_SECRET ?? process.env.RAZORPAY_SECRET ?? null;
-}
-
-function parsePlan(raw: string | undefined): BillingPlan | null {
-  if (typeof raw !== "string") return null;
-  const plan = normalizePlan(raw);
-  return BILLING_PLANS.includes(plan) ? plan : null;
-}
-
-function verifyPaymentSignature(
-  orderId: string,
-  paymentId: string,
-  signature: string,
-  secret: string
-): boolean {
-  const body = `${orderId}|${paymentId}`;
-  const expected = createHmac("sha256", secret).update(body).digest("hex");
-  try {
-    const a = Buffer.from(signature, "utf8");
-    const b = Buffer.from(expected, "utf8");
-    return a.length === b.length && timingSafeEqual(a, b);
-  } catch {
-    return false;
-  }
-}
-
-function plusDays(days: number): string {
-  const now = new Date();
-  now.setDate(now.getDate() + days);
-  return now.toISOString().slice(0, 10);
+function parseVerifyBody(body: unknown): {
+  razorpay_payment_id: string;
+  razorpay_order_id: string;
+  razorpay_signature: string;
+} | null {
+  if (!body || typeof body !== "object") return null;
+  const o = body as Record<string, unknown>;
+  const p = o.razorpay_payment_id;
+  const ord = o.razorpay_order_id;
+  const sig = o.razorpay_signature;
+  if (typeof p !== "string" || typeof ord !== "string" || typeof sig !== "string")
+    return null;
+  if (!p.trim() || !ord.trim() || !sig.trim()) return null;
+  return {
+    razorpay_payment_id: p.trim(),
+    razorpay_order_id: ord.trim(),
+    razorpay_signature: sig.trim(),
+  };
 }
 
 export async function POST(request: Request) {
-  let body: VerifyPayload;
+  let json: unknown;
   try {
-    body = (await request.json()) as VerifyPayload;
+    json = await request.json();
   } catch {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+    return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
   }
 
-  const plan = parsePlan(body.plan);
-  const paymentId = body.razorpay_payment_id;
-  const orderId = body.razorpay_order_id;
-  const signature = body.razorpay_signature;
-
-  if (!plan || !paymentId || !orderId || !signature) {
-    return NextResponse.json(
-      { error: "Missing required payment verification fields." },
-      { status: 400 }
-    );
+  const parsed = parseVerifyBody(json);
+  if (!parsed) {
+    return NextResponse.json({ error: "Missing payment fields" }, { status: 400 });
   }
 
-  const secret = getRazorpaySecret();
-  if (!secret) {
-    return NextResponse.json(
-      { error: "Razorpay secret is not configured on server." },
-      { status: 503 }
-    );
-  }
-
-  if (!verifyPaymentSignature(orderId, paymentId, signature, secret)) {
-    return NextResponse.json({ error: "Invalid payment signature." }, { status: 401 });
+  const keyId = getRazorpayKeyId();
+  const keySecret = getRazorpayKeySecret();
+  if (!keyId || !keySecret) {
+    return NextResponse.json({ error: "Billing is not configured" }, { status: 503 });
   }
 
   const supabase = createClient();
@@ -86,102 +60,197 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  let admin: ReturnType<typeof createServiceRoleClient>;
-  try {
-    admin = createServiceRoleClient();
-  } catch {
-    return NextResponse.json({ error: "Server misconfigured" }, { status: 503 });
+  const { role, businessId } = await getUserProfile(supabase, user);
+  if (role !== "business_owner") {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  const profileName =
-    typeof user.user_metadata?.full_name === "string" && user.user_metadata.full_name.trim()
-      ? user.user_metadata.full_name.trim()
-      : typeof user.user_metadata?.name === "string" && user.user_metadata.name.trim()
-        ? user.user_metadata.name.trim()
-        : user.email?.split("@")[0] ?? "My";
+  if (
+    !verifyRazorpayPaymentSignature(
+      parsed.razorpay_order_id,
+      parsed.razorpay_payment_id,
+      parsed.razorpay_signature,
+      keySecret
+    )
+  ) {
+    return NextResponse.json({ error: "Invalid signature" }, { status: 401 });
+  }
 
-  const businessName = `${profileName} Business`;
-  const nowIso = new Date().toISOString();
+  const razorpay = new Razorpay({ key_id: keyId, key_secret: keySecret });
 
-  const { data: existingProfile } = await admin
-    .from("profiles")
-    .select("business_id")
-    .eq("id", user.id)
+  let order: {
+    id?: string;
+    amount?: number;
+    notes?: Record<string, string>;
+  };
+  try {
+    order = (await razorpay.orders.fetch(parsed.razorpay_order_id)) as typeof order;
+  } catch {
+    return NextResponse.json({ error: "Could not verify order" }, { status: 502 });
+  }
+
+  const notes = order.notes ?? {};
+  if (notes.user_id !== user.id) {
+    return NextResponse.json({ error: "Order does not belong to this user" }, { status: 403 });
+  }
+
+  const plan = normalizePlan(notes.app_plan);
+  const expectedAmount = getPlanOrderAmountPaise(plan);
+  const orderAmount =
+    typeof order.amount === "number" ? order.amount : Number(order.amount);
+  if (!Number.isFinite(orderAmount) || orderAmount !== expectedAmount) {
+    return NextResponse.json({ error: "Amount mismatch" }, { status: 400 });
+  }
+
+  let payment: { status?: string; order_id?: string };
+  try {
+    payment = (await razorpay.payments.fetch(
+      parsed.razorpay_payment_id
+    )) as typeof payment;
+  } catch {
+    return NextResponse.json({ error: "Could not verify payment" }, { status: 502 });
+  }
+
+  if (payment.order_id && payment.order_id !== parsed.razorpay_order_id) {
+    return NextResponse.json({ error: "Payment order mismatch" }, { status: 400 });
+  }
+
+  const st = (payment.status ?? "").toLowerCase();
+  if (st !== "captured" && st !== "authorized") {
+    return NextResponse.json({ error: "Payment not completed" }, { status: 400 });
+  }
+
+  const admin = createServiceRoleClient();
+
+  const { data: existingSub } = await admin
+    .from("subscriptions")
+    .select("id")
+    .eq("razorpay_order_id", parsed.razorpay_order_id)
     .maybeSingle();
-  const existingBusinessId = (existingProfile?.business_id as string | null) ?? null;
 
-  let businessId = existingBusinessId;
-  if (!businessId) {
-    const { data: createdBusiness, error: businessInsertError } = await admin
+  if (existingSub?.id) {
+    return NextResponse.json({ ok: true, redirect: "/business/dashboard" });
+  }
+
+  const expiry = new Date();
+  expiry.setUTCDate(expiry.getUTCDate() + 30);
+  const expiryDate = expiry.toISOString().slice(0, 10);
+
+  if (businessId) {
+    const { data: owned } = await admin
+      .from("businesses")
+      .select("id")
+      .eq("id", businessId)
+      .eq("owner_id", user.id)
+      .maybeSingle();
+
+    if (!owned?.id) {
+      return NextResponse.json(
+        { error: "Your account already has a business." },
+        { status: 400 }
+      );
+    }
+
+    const { error: recoverErr } = await admin.from("subscriptions").insert({
+      business_id: businessId,
+      plan,
+      status: "active",
+      expiry_date: expiryDate,
+      razorpay_order_id: parsed.razorpay_order_id,
+    });
+
+    if (recoverErr) {
+      if (recoverErr.code === "23505") {
+        return NextResponse.json({ ok: true, redirect: "/business/dashboard" });
+      }
+      console.error("verify: subscription recovery insert", recoverErr);
+      return NextResponse.json(
+        { error: recoverErr.message ?? "Could not create subscription" },
+        { status: 500 }
+      );
+    }
+
+    return NextResponse.json({ ok: true, redirect: "/business/dashboard" });
+  }
+
+  const businessName =
+    (notes.business_name && notes.business_name.trim()) ||
+    `${user.email?.split("@")[0] ?? "My"} Business`;
+
+  const { data: orphan } = await admin
+    .from("businesses")
+    .select("id")
+    .eq("owner_id", user.id)
+    .limit(1)
+    .maybeSingle();
+
+  let bid: string;
+
+  if (orphan?.id) {
+    bid = orphan.id as string;
+  } else {
+    const { data: biz, error: bizErr } = await admin
       .from("businesses")
       .insert({
-        name: businessName,
+        name: businessName.slice(0, 500),
+        type: "pharmacy",
+        country: "IN",
         subscription_plan: plan,
+        owner_id: user.id,
       })
       .select("id")
       .single();
 
-    if (businessInsertError || !createdBusiness?.id) {
+    if (bizErr || !biz?.id) {
+      console.error("verify: business insert", bizErr);
       return NextResponse.json(
-        { error: businessInsertError?.message ?? "Could not create business" },
+        { error: bizErr?.message ?? "Could not create business" },
         { status: 500 }
       );
     }
-    businessId = createdBusiness.id as string;
+    bid = biz.id as string;
   }
 
-  const { error: subscriptionError } = await admin.from("subscriptions").insert({
-    business_id: businessId,
+  const { error: profErr } = await admin
+    .from("profiles")
+    .update({ business_id: bid, updated_at: new Date().toISOString() })
+    .eq("id", user.id);
+
+  if (profErr) {
+    console.error("verify: profile update", profErr);
+    return NextResponse.json(
+      { error: profErr.message ?? "Could not link profile" },
+      { status: 500 }
+    );
+  }
+
+  const { error: userErr } = await admin
+    .from("users")
+    .update({ business_id: bid, updated_at: new Date().toISOString() })
+    .eq("id", user.id);
+
+  if (userErr) {
+    console.error("verify: users update", userErr);
+  }
+
+  const { error: subErr } = await admin.from("subscriptions").insert({
+    business_id: bid,
     plan,
     status: "active",
-    expiry_date: plusDays(30),
-    razorpay_subscription_id: paymentId,
-    updated_at: nowIso,
+    expiry_date: expiryDate,
+    razorpay_order_id: parsed.razorpay_order_id,
   });
 
-  if (subscriptionError) {
+  if (subErr) {
+    if (subErr.code === "23505") {
+      return NextResponse.json({ ok: true, redirect: "/business/dashboard" });
+    }
+    console.error("verify: subscription insert", subErr);
     return NextResponse.json(
-      { error: subscriptionError.message ?? "Could not create subscription" },
+      { error: subErr.message ?? "Could not create subscription" },
       { status: 500 }
     );
   }
 
-  const profileUpdate = await admin
-    .from("profiles")
-    .update({
-      business_id: businessId,
-      role: "business_owner",
-      updated_at: nowIso,
-    })
-    .eq("id", user.id);
-
-  if (profileUpdate.error) {
-    return NextResponse.json(
-      { error: profileUpdate.error.message ?? "Could not link profile to business" },
-      { status: 500 }
-    );
-  }
-
-  await admin
-    .from("users")
-    .update({
-      business_id: businessId,
-      role: "business_owner",
-      updated_at: nowIso,
-    })
-    .eq("id", user.id);
-
-  await admin
-    .from("businesses")
-    .update({
-      subscription_plan: plan,
-      updated_at: nowIso,
-    })
-    .eq("id", businessId);
-
-  return NextResponse.json({
-    ok: true,
-    business_id: businessId,
-    redirect_to: "/business/dashboard",
-  });
+  return NextResponse.json({ ok: true, redirect: "/business/dashboard" });
 }

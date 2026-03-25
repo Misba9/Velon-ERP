@@ -38,11 +38,13 @@ create table if not exists public.businesses (
   type text,
   country text,
   subscription_plan text,
+  owner_id uuid references auth.users(id) on delete set null,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
 
 create index if not exists businesses_name_idx on public.businesses (name);
+create index if not exists businesses_owner_id_idx on public.businesses (owner_id);
 
 -- ---------------------------------------------------------------------------
 -- profiles (role source for auth-aligned user profile)
@@ -258,6 +260,7 @@ create table if not exists public.subscriptions (
   expiry_date date,
   razorpay_subscription_id text,
   razorpay_customer_id text,
+  razorpay_order_id text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
@@ -268,6 +271,9 @@ create index if not exists subscriptions_business_status_idx on public.subscript
 create unique index if not exists subscriptions_razorpay_sub_uidx
   on public.subscriptions (razorpay_subscription_id)
   where razorpay_subscription_id is not null;
+create unique index if not exists subscriptions_razorpay_order_uidx
+  on public.subscriptions (razorpay_order_id)
+  where razorpay_order_id is not null;
 
 -- ---------------------------------------------------------------------------
 -- leads (sales)
@@ -454,6 +460,7 @@ begin
       product_id = v_item.product_id
       and business_id = v_invoice.business_id
       and quantity > 0
+      and (expiry_date is null or expiry_date >= current_date)
     order by expiry_date nulls last, created_at asc, id asc
     for update
   loop
@@ -472,7 +479,7 @@ begin
 
   if v_need > 0 then
     raise exception
-      'Insufficient stock for product % (short by %)',
+      'Insufficient sellable stock for product % (short by %). Expired batches cannot be sold.',
       v_item.product_id,
       v_need;
   end if;

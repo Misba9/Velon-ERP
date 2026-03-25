@@ -60,7 +60,9 @@ export function safeNextPathForRole(
   role: UserRole | null
 ): string {
   if (role === "admin") return ROLE_ROUTES.admin;
-  if (role === "business_owner") return ROLE_ROUTES.business_owner;
+  if (role === "business_owner" || role === "staff") {
+    return ROLE_ROUTES.business_owner;
+  }
   if (role === "sales_partner") return ROLE_ROUTES.sales_partner;
-  return "/login";
+  return PATHS.business.login;
 }

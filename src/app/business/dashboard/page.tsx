@@ -1,11 +1,10 @@
-import { DashboardAnalyticsSection } from "@/components/dashboard/dashboard-analytics";
+import { AnalyticsDashboard } from "@/components/dashboard/analytics-dashboard";
 import { DashboardInsightsPanel } from "@/components/dashboard/dashboard-insights";
-import { DashboardStatCards } from "@/components/dashboard/dashboard-stat-cards";
 import { getEffectiveBillingPlan } from "@/lib/billing/effective-plan";
 import { planHasFeature } from "@/lib/billing/plans";
 import { loadPharmacyAiInsights } from "@/lib/insights/pharmacy-insights";
+import { loadAnalyticsBundle } from "@/lib/services/analytics.service";
 import { createClient } from "@/lib/supabase/server";
-import { loadDashboardMetrics } from "@/lib/supabase/dashboard-data";
 import { getRoleForUser } from "@/lib/supabase/profile";
 import { ROLE_LABELS } from "@/types/roles";
 
@@ -50,8 +49,10 @@ export default async function DashboardOverviewPage() {
     user.email?.split("@")[0] ||
     "there";
 
-  const [metrics, aiInsights] = await Promise.all([
-    loadDashboardMetrics(supabase, businessId),
+  const [analyticsInitial, aiInsights] = await Promise.all([
+    businessId
+      ? loadAnalyticsBundle(supabase, businessId, "last7")
+      : Promise.resolve(null),
     businessId
       ? loadPharmacyAiInsights(supabase, businessId)
       : Promise.resolve(null),
@@ -64,7 +65,8 @@ export default async function DashboardOverviewPage() {
           Hello, {name}
         </h1>
         <p className="text-muted-foreground">
-          You are signed in as {ROLE_LABELS[role]}. Metrics use posted invoices
+          You are signed in as{" "}
+          {ROLE_LABELS[role ?? "business_owner"]}. Analytics use posted invoices
           and live inventory for your business.
         </p>
         {!businessId ? (
@@ -75,21 +77,13 @@ export default async function DashboardOverviewPage() {
         ) : null}
       </div>
 
-      <DashboardStatCards
-        totalSalesRevenue={metrics.totalSalesRevenue}
-        todayRevenue={metrics.todayRevenue}
-        lowStockCount={metrics.lowStockCount}
-        expiryAlertCount={metrics.expiryAlertCount}
-        hasBusiness={!!businessId}
+      <AnalyticsDashboard
+        businessId={businessId}
+        initial={analyticsInitial}
+        showAdvancedAnalytics={showAdvancedAnalytics}
       />
 
       {aiInsights ? <DashboardInsightsPanel insights={aiInsights} /> : null}
-
-      <DashboardAnalyticsSection
-        salesOverTime={metrics.salesOverTime}
-        topMedicines={metrics.topMedicines}
-        showAdvancedAnalytics={showAdvancedAnalytics}
-      />
     </div>
   );
 }

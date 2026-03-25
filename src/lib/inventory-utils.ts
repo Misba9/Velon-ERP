@@ -19,6 +19,17 @@ export function expiryBucket(
   return "ok";
 }
 
+/** Dashboard / alerts: under 7 days = critical, under 30 days = warning (non-expired). */
+export function expiryAlertLevel(
+  days: number | null
+): "none" | "expired" | "critical" | "warning" | "ok" {
+  if (days === null) return "none";
+  if (days < 0) return "expired";
+  if (days < 7) return "critical";
+  if (days < 30) return "warning";
+  return "ok";
+}
+
 export function matchesExpiryFilter(
   row: InventoryBatchRow,
   filter: ExpiryFilter
@@ -50,6 +61,10 @@ export function inventoryAlertStats(rows: InventoryBatchRow[]) {
   let d30 = 0;
   let d60 = 0;
   let d90 = 0;
+  /** Non-expired batches with under 7 days left */
+  let expiryCritical = 0;
+  /** Non-expired batches with 7–29 days left */
+  let expiryWarning = 0;
   let low = 0;
   let out = 0;
 
@@ -59,11 +74,22 @@ export function inventoryAlertStats(rows: InventoryBatchRow[]) {
     if (d !== null && d >= 0 && d <= 30) d30 += 1;
     if (d !== null && d >= 0 && d <= 60) d60 += 1;
     if (d !== null && d >= 0 && d <= 90) d90 += 1;
+    if (d !== null && d >= 0 && d < 7) expiryCritical += 1;
+    if (d !== null && d >= 7 && d < 30) expiryWarning += 1;
 
     const q = Number(r.quantity);
     if (q <= 0) out += 1;
     else if (q <= Number(r.reorder_point)) low += 1;
   }
 
-  return { expired, d30, d60, d90, low, out };
+  return {
+    expired,
+    d30,
+    d60,
+    d90,
+    expiryCritical,
+    expiryWarning,
+    low,
+    out,
+  };
 }

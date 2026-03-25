@@ -1,5 +1,5 @@
 /**
- * Edge-safe HMAC-signed payloads for admin and dev-mock sessions.
+ * Edge-safe HMAC-signed payloads for admin sessions.
  */
 
 const ALGO = { name: "HMAC", hash: "SHA-256" } as const;

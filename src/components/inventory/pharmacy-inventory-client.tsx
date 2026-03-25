@@ -7,6 +7,7 @@ import {
   BatchEditModal,
   StockPurchaseModal,
 } from "@/components/inventory/inventory-modals";
+import { ReorderSuggestionsCard } from "@/components/inventory/reorder-suggestions";
 import { InventoryTable } from "@/components/inventory/inventory-table";
 import { Button } from "@/components/ui/button";
 import {
@@ -19,7 +20,7 @@ import {
 import { usePharmacyInventory } from "@/hooks/use-pharmacy-inventory";
 import type { ExpiryFilter, InventoryBatchRow, StockFilter } from "@/types/inventory";
 import { Plus, Radio } from "lucide-react";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 
 export function PharmacyInventoryClient() {
   const {
@@ -39,6 +40,12 @@ export function PharmacyInventoryClient() {
   const [addOpen, setAddOpen] = useState(false);
   const [editRow, setEditRow] = useState<InventoryBatchRow | null>(null);
   const [purchaseRow, setPurchaseRow] = useState<InventoryBatchRow | null>(null);
+  const [suggestKey, setSuggestKey] = useState(0);
+
+  const refreshAll = useCallback(async () => {
+    await refresh();
+    setSuggestKey((k) => k + 1);
+  }, [refresh]);
 
   if (businessLoading) {
     return (
@@ -93,6 +100,8 @@ export function PharmacyInventoryClient() {
 
       <InventoryAlertsBanner rows={rows} />
 
+      <ReorderSuggestionsCard businessId={businessId} refreshKey={suggestKey} />
+
       <Card>
         <CardHeader className="space-y-4 pb-4">
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -107,7 +116,7 @@ export function PharmacyInventoryClient() {
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => void refresh()}
+              onClick={() => void refreshAll()}
               disabled={loading}
             >
               Refresh
@@ -142,7 +151,7 @@ export function PharmacyInventoryClient() {
         supabase={supabase}
         products={products}
         suppliers={suppliers}
-        onSuccess={() => void refresh()}
+        onSuccess={() => void refreshAll()}
       />
 
       <StockPurchaseModal
@@ -152,7 +161,7 @@ export function PharmacyInventoryClient() {
         supabase={supabase}
         products={products}
         suppliers={suppliers}
-        onSuccess={() => void refresh()}
+        onSuccess={() => void refreshAll()}
         initial={purchaseRow}
       />
 
@@ -161,7 +170,7 @@ export function PharmacyInventoryClient() {
         onOpenChange={(o) => !o && setEditRow(null)}
         supabase={supabase}
         suppliers={suppliers}
-        onSuccess={() => void refresh()}
+        onSuccess={() => void refreshAll()}
         initial={editRow}
       />
     </div>
